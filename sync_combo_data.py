@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 import json
+import re
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -11,14 +12,13 @@ from urllib.request import Request, urlopen
 
 
 ARAMKIT = "https://data.aramkit.cn/"
-ARAMHEX = "https://raw.githubusercontent.com/czgreat/aramhex-data/main/"
 SOURCE = "https://aramkit.cn/zh-CN"
 
 
 def read_json(url):
     for attempt in range(3):
         try:
-            req = Request(url, headers={"User-Agent": "AramHex-combo-snapshot/1.0", "Accept": "application/json"})
+            req = Request(url, headers={"User-Agent": "Tide-combo-snapshot/1.0", "Accept": "application/json"})
             with urlopen(req, timeout=18) as response:
                 return json.load(response)
         except HTTPError as exc:
@@ -33,10 +33,11 @@ def read_json(url):
             time.sleep(4 * (attempt + 1))
 
 
-def hero_ids():
-    current = read_json(ARAMHEX + "latest.json")
-    heroes = read_json(ARAMHEX + current["path"] + "/heroes.json")
-    return sorted(int(hid) for hid in heroes if hid.isdecimal())
+def hero_ids(resource_path):
+    heroes = read_json(f"{ARAMKIT}{resource_path}/zh-CN/resources/champions.json")
+    if not isinstance(heroes, dict) or not heroes or not all(re.fullmatch(r"[1-9][0-9]*", hid) for hid in heroes):
+        raise ValueError("Unexpected ARAMKit champion roster")
+    return sorted(map(int, heroes))
 
 
 def hero_pairs(data_path, hid):
@@ -82,7 +83,7 @@ def publish(output):
             if existing.is_file() and hashlib.sha256(existing.read_bytes()).hexdigest() == current["sha256"]:
                 print(f"Already published: {revision}", flush=True)
                 return
-    ids = hero_ids()
+    ids = hero_ids(upstream["resourcePath"])
     print(f"Reading {len(ids)} champion files for {revision}", flush=True)
     with ThreadPoolExecutor(max_workers=2) as pool:
         heroes = dict(pool.map(lambda hid: hero_pairs(upstream["dataPath"], hid), ids))
